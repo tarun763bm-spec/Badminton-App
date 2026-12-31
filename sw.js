@@ -1,5 +1,5 @@
-const CACHE='shuttle-v1';
-const FILES=['./','index.html','manifest.json','icon.svg'];
+const CACHE='shuttle-v2';
+const FILES=['./','index.html','extra.js','manifest.json','icon.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));
 self.addEventListener('fetch',e=>e.respondWith(
   fetch(e.request).then(r=>{
