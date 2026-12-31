@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b3d2e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<title>Shuttle Badminton</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:linear-gradient(160deg,#0b3d2e,#116a4b);color:#fff;min-height:100vh}
+main{max-width:480px;margin:auto;padding:20px 16px 90px}
+h1{margin-bottom:14px;font-size:1.5rem}
+.card{background:#fff;color:#14231d;border-radius:18px;padding:16px;margin-bottom:12px;box-shadow:0 8px 24px #0004}
+label{display:block;font-size:.85rem;font-weight:600;margin-top:10px}
+input,select,textarea{width:100%;padding:12px;margin-top:4px;border:1px solid #cdd8d2;border-radius:10px;font-size:1rem}
+input[type=checkbox]{width:auto;margin-right:8px}
+button{width:100%;padding:13px;margin-top:12px;border:0;border-radius:12px;background:#ffcc33;color:#14231d;font-weight:700;font-size:1rem}
+button.alt{background:#e6efea}
+button:disabled{opacity:.4}
+.row{display:flex;gap:10px;align-items:center}
+.row>*{flex:1;min-width:0}
+.av{width:56px;height:56px;border-radius:50%;object-fit:cover;background:#dfeae4;flex:none;display:grid;place-items:center;font-size:1.5rem;color:#14231d}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#072a20}
+nav button{margin:0;background:none;color:#9fc3b3;border-radius:0;font-size:.8rem}
+nav button.on{color:#ffcc33}
+.login{text-align:center;padding-top:8vh}
+.logo{font-size:4.5rem;margin-bottom:8px}
+.login .card{text-align:left;margin-top:20px}
+.side{text-align:center}
+.side .av{margin:auto;width:80px;height:80px}
+.score{font-size:5rem;font-weight:800;line-height:1.2}
+.plus{font-size:2rem;padding:22px}
+.win{text-align:center;border-radius:24px;padding:28px 18px;border:4px solid #fff8;position:relative;z-index:1}
+.t0{background:linear-gradient(145deg,#f7b733,#fc4a1a)}
+.t1{background:linear-gradient(145deg,#41295a,#c31432)}
+.t2{background:linear-gradient(145deg,#000428,#0083b0)}
+.win .av{width:150px;height:150px;margin:14px auto;border:6px solid #ffd700;font-size:4rem}
+.win h2{font-size:2.2rem}
+.trophy{font-size:4rem;animation:pop 1s infinite alternate}
+@keyframes pop{to{transform:scale(1.2) rotate(6deg)}}
+.confetti{position:fixed;top:-20px;width:9px;height:15px;animation:fall linear infinite;pointer-events:none;z-index:2}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const KEY='shuttle-v1';
+const blank={user:null,players:[],rules:{target:21,deuce:true,cap:30},tour:{},match:null,results:[],wins:0};
+let S=blank;
+try{S={...blank,...JSON.parse(localStorage.getItem(KEY))}}catch(x){}
+let logged=false, editId=null, photo='';
+const $=id=>document.getElementById(id);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(x){alert('Storage is full. Delete some players or photos.')}};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const P=id=>S.players.find(p=>p.id===id);
+const av=p=>p.photo?`<img class="av" src="${p.photo}" alt="">`:`<div class="av">${esc(p.name[0].toUpperCase())}</div>`;
+const val=(f,n)=>f.elements[n].value.trim();
+
+function go(screen){
+  if(!logged) screen='login';
+  document.querySelectorAll('.confetti').forEach(c=>c.remove());
+  $('nav').innerHTML=!logged?'':[['players','👤 Players'],['rules','🔢 Points'],['tour','🏆 Event'],['play','🏸 Play']]
+    .map(([k,t])=>`<button class="${k===screen?'on':''}" onclick="go('${k}')">${t}</button>`).join('');
+  $('app').innerHTML=views[screen]();
+  scrollTo(0,0);
+}
+
+const views={
+login:()=>`<div class="login"><div class="logo">🏸</div><h1>Shuttle Badminton</h1>
+<p>${S.user?'Welcome back!':'Create your login'}</p>
+<form class="card" onsubmit="doLogin(event)">
+<label>Username<input name="u" required></label>
+<label>PIN (4 or more digits)<input name="p" type="password" inputmode="numeric" pattern="[0-9]{4,}" required></label>
+<button>${S.user?'Login':'Create & Login'}</button>
+${S.user?'<button type="button" class="alt" onclick="forgot()">Forgot PIN</button>':''}
+</form></div>`,
+
+players:()=>{
+  const p=P(editId)||{};
+  photo=p.photo||'';
+  return `<h1>Players</h1>
+<form class="card" onsubmit="savePlayer(event)">
+<label>Name<input name="pname" required maxlength="30" value="${esc(p.name)}"></label>
+<label>Photo<input type="file" accept="image/*" onchange="loadPhoto(this)"></label>
+<label>Age<input name="age" type="number" min="3" max="100" value="${esc(p.age)}"></label>
+<label>Playing hand<select name="hand"><option>Right</option><option ${p.hand==='Left'?'selected':''}>Left</option></select></label>
+<label>Club / team<input name="club" value="${esc(p.club)}"></label>
+<label>Other details<textarea name="info">${esc(p.info)}</textarea></label>
+<button>${editId?'Update':'Add'} player</button>
+</form>
+${S.players.map(p=>`<div class="card row">${av(p)}<div><b>${esc(p.name)}</b><br><small>${esc(p.club)}</small></div>
+<button class="alt" onclick="editPlayer('${p.id}')">Edit</button>
+<button class="alt" onclick="delPlayer('${p.id}')">Delete</button></div>`).join('')}
+<button class="alt" onclick="logout()">Logout</button>`},
+
+rules:()=>`<h1>Match Points</h1>
+<form class="card" onsubmit="saveRules(event)">
+<label>Points to play for<input name="target" type="number" min="1" max="99" required value="${S.rules.target}"></label>
+<label><input name="deuce" type="checkbox" ${S.rules.deuce?'checked':''}>Must win by 2 points</label>
+<label>Maximum points (cap)<input name="cap" type="number" min="1" max="120" required value="${S.rules.cap}"></label>
+<button>Save</button></form>
+<div class="card">Common choices:
+<div class="row">${[[11,15],[15,21],[21,30]].map(([t,c])=>`<button class="alt" onclick="preset(${t},${c})">${t}</button>`).join('')}</div></div>`,
+
+tour:()=>{const t=S.tour;return `<h1>Tournament Details</h1>
+<form class="card" onsubmit="saveTour(event)">
+<label>Tournament name<input name="tname" required value="${esc(t.tname)}"></label>
+<label>Venue<input name="venue" value="${esc(t.venue)}"></label>
+<label>Date<input name="date" type="date" value="${esc(t.date)}"></label>
+<label>Organiser<input name="org" value="${esc(t.org)}"></label>
+<label>Prize / notes<textarea name="notes">${esc(t.notes)}</textarea></label>
+<button>Save</button></form>`},
+
+play:()=>{
+  const m=S.match;
+  if(m) return board(m);
+  if(S.players.length<2) return `<h1>Play</h1><div class="card">Add at least two players first.</div>`;
+  const opts=sel=>S.players.map((p,i)=>`<option value="${p.id}" ${i===sel?'selected':''}>${esc(p.name)}</option>`).join('');
+  return `<h1>New Match</h1>
+<form class="card" onsubmit="startMatch(event)">
+<label>Player 1<select name="a">${opts(0)}</select></label>
+<label>Player 2<select name="b">${opts(1)}</select></label>
+<label>Points<input name="target" type="number" min="1" max="99" required value="${S.rules.target}"></label>
+<button>Start match</button></form>
+${S.results.length?`<div class="card"><b>Recent results</b>${S.results.slice(-10).reverse().map(r=>`<p>${esc(r.text)}</p>`).join('')}</div>`:''}`},
+
+win:()=>{
+  const m=S.match, w=m.winner, p=P(m.ids[w]), t=S.tour;
+  setTimeout(confetti);
+  return `<div class="win t${m.theme}">
+<div class="trophy">🏆</div><p>CHAMPION OF THE MATCH</p>
+${av(p)}<h2>${esc(p.name)}</h2>
+<p>${[p.age&&'Age '+p.age,p.hand+' handed',p.club].filter(Boolean).map(esc).join(' · ')}</p>
+<p>${esc(p.info)}</p>
+<h2>${m.score[w]} – ${m.score[1-w]}</h2>
+<p>against ${esc(P(m.ids[1-w]).name)}</p><br>
+<b>${esc(t.tname||'Friendly Match')}</b>
+<p>${[t.venue,t.date].filter(Boolean).map(esc).join(' · ')}</p></div>
+<button onclick="endMatch()">New match</button>
+<button class="alt" onclick="undoPt(${w})">Undo winning point</button>`}
+};
+
+function board(m){
+  return `<h1>${esc(S.tour.tname||'Friendly Match')}</h1>
+<p>Play to ${m.target}${m.deuce?`, win by 2, cap ${m.cap}`:''}</p><br>
+<div class="row" style="align-items:stretch">${m.ids.map((id,i)=>{
+  const p=P(id), server=m.log.length&&m.log[m.log.length-1]===i;
+  return `<div class="card side">${av(p)}<b>${esc(p.name)}</b><div>${server?'🏸 Serving':'&nbsp;'}</div>
+<div class="score">${m.score[i]}</div>
+<button class="plus" onclick="addPt(${i})">+1</button>
+<button class="alt" onclick="undoPt(${i})" ${m.score[i]?'':'disabled'}>Undo point</button></div>`}).join('')}</div>
+<button class="alt" onclick="if(confirm('Cancel this match?'))endMatch()">Cancel match</button>`;
+}
+
+function hash(s){let h=5381;for(const c of s)h=(h*33^c.charCodeAt(0))>>>0;return h}
+function doLogin(e){
+  e.preventDefault();
+  const u=val(e.target,'u'), h=hash(val(e.target,'p'));
+  if(!S.user){S.user={u,h};save()}
+  else if(S.user.u!==u||S.user.h!==h) return alert('Wrong username or PIN');
+  logged=true; go('players');
+}
+function forgot(){if(confirm('Create a new login? Players and results are kept.')){S.user=null;save();go('login')}}
+function logout(){logged=false;go('login')}
+
+function loadPhoto(input){
+  const file=input.files[0]; if(!file)return;
+  const img=new Image();
+  img.onload=()=>{
+    const c=document.createElement('canvas'), side=Math.min(img.width,img.height);
+    c.width=c.height=300;
+    c.getContext('2d').drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,300,300);
+    photo=c.toDataURL('image/jpeg',.8);
+    URL.revokeObjectURL(img.src);
+  };
+  img.src=URL.createObjectURL(file);
+}
+function savePlayer(e){
+  e.preventDefault(); const f=e.target;
+  const data={name:val(f,'pname'),age:val(f,'age'),hand:val(f,'hand'),club:val(f,'club'),info:val(f,'info'),photo};
+  if(!data.name) return alert('Enter a name');
+  if(editId) Object.assign(P(editId),data); else S.players.push({id:'p'+Date.now(),...data});
+  editId=null; save(); go('players');
+}
+function editPlayer(id){editId=id;go('players')}
+function delPlayer(id){
+  if(S.match&&S.match.ids.includes(id)) return alert('This player is in the current match.');
+  if(confirm('Delete this player?')){S.players=S.players.filter(p=>p.id!==id);editId=null;save();go('players')}
+}
+
+function saveRules(e){
+  e.preventDefault(); const f=e.target, target=+val(f,'target');
+  S.rules={target,deuce:f.elements.deuce.checked,cap:Math.max(target,+val(f,'cap'))};
+  save(); alert('Saved'); go('rules');
+}
+function preset(target,cap){S.rules={target,cap,deuce:true};save();go('rules')}
+function saveTour(e){
+  e.preventDefault();
+  S.tour=Object.fromEntries(new FormData(e.target)); save(); alert('Saved');
+}
+
+function startMatch(e){
+  e.preventDefault(); const f=e.target, a=val(f,'a'), b=val(f,'b'), target=+val(f,'target');
+  if(a===b) return alert('Choose two different players');
+  const cap=target===S.rules.target?S.rules.cap:({11:15,15:21,21:30}[target]||target+9);
+  S.match={ids:[a,b],score:[0,0],log:[],target,cap,deuce:S.rules.deuce,winner:null};
+  save(); go('play');
+}
+function addPt(i){
+  const m=S.match; if(m.winner!==null)return;
+  m.score[i]++; m.log.push(i);
+  if(navigator.vibrate)navigator.vibrate(30);
+  const a=m.score[i], b=m.score[1-i];
+  if(a>=m.target&&(!m.deuce||a-b>=2||a>=m.cap)){
+    m.winner=i; m.theme=S.wins++%3;
+    S.results.push({text:`${P(m.ids[i]).name} beat ${P(m.ids[1-i]).name} ${a}-${b}`});
+    save(); return go('win');
+  }
+  save(); go('play');
+}
+function undoPt(i){
+  const m=S.match, at=m.log.lastIndexOf(i); if(at<0)return;
+  if(m.winner!==null){m.winner=null;S.results.pop();S.wins--}
+  m.log.splice(at,1); m.score[i]--;
+  save(); go('play');
+}
+function endMatch(){S.match=null;save();go('play')}
+
+function confetti(){
+  const colors=['#ffd700','#ff4d6d','#4dd2ff','#7dff7a','#fff'];
+  for(let i=0;i<70;i++){
+    const d=document.createElement('div'); d.className='confetti';
+    d.style.cssText=`left:${Math.random()*100}vw;background:${colors[i%5]};animation-duration:${2+Math.random()*3}s;animation-delay:${Math.random()*2}s`;
+    document.body.appendChild(d);
+  }
+}
+
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+go(S.match&&S.match.winner!==null?'win':'login');
+</script>
+</body>
+</html>
